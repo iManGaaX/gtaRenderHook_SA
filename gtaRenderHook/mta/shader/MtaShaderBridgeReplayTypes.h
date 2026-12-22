@@ -322,6 +322,7 @@ enum EReplayIssue : uint64_t
     ReplayIssueEffectCallReentrant,
     ReplayIssueEffectCallException,
     ReplayIssueEffectBegin,
+    ReplayIssueAppliedShaderLookup,
 };
 
 // Both named because the quantity is written in 4 places - initial value, reset, caps derivation and the clamp on the read.

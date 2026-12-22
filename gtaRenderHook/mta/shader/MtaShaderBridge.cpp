@@ -250,11 +250,11 @@ CMtaShaderBridge::ScopedEntityContext::ScopedEntityContext( const MtaAlphaEntity
     // The span is the one the context capture reads, not just the one the vtable pointer needs: a constructor that
     // marked itself active after reading only the vtable pointer would claim a previous context it had never read, and
     // the destructor would then write that unread context back over the real one.
-    const uintptr_t* rwVtbl = ReadMethodTable( pRW, kRwOffTypeMask + sizeof( int ), kRwSlotSetClientEntity,
+    const uintptr_t* rwVtbl = ReadMethodTable( pRW, kRwOffTypeMask + sizeof( int ), kRwSlotSetRenderingClientEntity,
                                                g_validationEpoch, MtaPerf::ReadabilitySite::EntityContext );
     if ( rwVtbl == nullptr )
         return;
-    const uintptr_t setEntity = rwVtbl[kRwSlotSetClientEntity];
+    const uintptr_t setEntity = rwVtbl[kRwSlotSetRenderingClientEntity];
     if ( setEntity == 0u || !IsMtaExecutableAddress( setEntity ) )
         return;
 
@@ -296,7 +296,7 @@ CMtaShaderBridge::ScopedEntityContext::~ScopedEntityContext()
     }
 
     const uintptr_t* rwVtbl = *reinterpret_cast<const uintptr_t* const*>( pRW );
-    if ( !IsReadableMem( reinterpret_cast<uintptr_t>( rwVtbl ), ( kRwSlotSetClientEntity + 1 ) * sizeof( void* ),
+    if ( !IsReadableMem( reinterpret_cast<uintptr_t>( rwVtbl ), ( kRwSlotSetRenderingClientEntity + 1 ) * sizeof( void* ),
                          MtaPerf::ReadabilitySite::EntityContext ) )
     {
         if ( CMtaShaderBridge::Instance().m_pImpl != nullptr )
@@ -306,13 +306,13 @@ CMtaShaderBridge::ScopedEntityContext::~ScopedEntityContext()
         return;
     }
 
-    const uintptr_t setEntity = rwVtbl[kRwSlotSetClientEntity];
+    const uintptr_t setEntity = rwVtbl[kRwSlotSetRenderingClientEntity];
     if ( setEntity == 0u || !IsMtaExecutableAddress( setEntity ) )
     {
         if ( CMtaShaderBridge::Instance().m_pImpl != nullptr )
             CMtaShaderBridge::Instance().m_pImpl->ReportReplayIssue(
                 ReplayIssueEntityContextRestore,
-                "the renderware SetClientEntity slot is not an executable code address, so the previous entity context could not be handed back" );
+                "the renderware SetRenderingClientEntity slot is not an executable code address, so the previous entity context could not be handed back" );
         return;
     }
     using TSetEntityFn = void ( __thiscall * )( void*, void*, unsigned short, int );
@@ -322,7 +322,7 @@ CMtaShaderBridge::ScopedEntityContext::~ScopedEntityContext()
 const MtaShaderItemLayersView* CMtaShaderBridge::ResolveAppliedShader( RwRaster* pRaster )
 {
     CMtaBridge* bridge = CMtaBridge::GetActiveBridge();
-    if ( bridge == nullptr || !bridge->IsActive() || pRaster == nullptr )
+    if ( bridge == nullptr || !bridge->IsActive() )
         return nullptr;
 
     void* pRIM = bridge->GetRenderItemManager();
@@ -335,33 +335,24 @@ const MtaShaderItemLayersView* CMtaShaderBridge::ResolveAppliedShader( RwRaster*
     if ( getApplied == 0u || !IsMtaExecutableAddress( getApplied ) )
         return nullptr;
 
-    IDirect3DDevice9* pDevice9 = bridge->GetD3D9Device();
-    if ( pDevice9 == nullptr )
-        return nullptr;
-
-    // The lookup is keyed by the Direct3D 9 texture the draw has bound, which is the value MTA's own call site hands
-    // over, so the device is asked for stage 0 instead of the raster's DX11 view.
-    IDirect3DBaseTexture9* pTexture9 = nullptr;
-    if ( FAILED( pDevice9->GetTexture( 0, &pTexture9 ) ) || pTexture9 == nullptr )
-    {
-        ReleaseCom( pTexture9 );
-        return nullptr;
-    }
+    void* pD3DData = ( pRaster != nullptr ) ? static_cast<void*>( GetD3D1XRaster( pRaster )->resourse ) : nullptr;
 
     using TGetAppliedFn = const MtaShaderItemLayersView* ( __thiscall * )( void*, void* );
     const MtaShaderItemLayersView* layers = nullptr;
 
-    // The match walks MTA's tables, which can still hold an entry whose texture name was cleared. A fault there draws
-    // the mesh without the bridge for that frame, instead of ending the process.
+    // MTA's match walks its own texture tables; a fault there skips the bridge for this mesh instead of ending the
+    // process.
     __try
     {
-        layers = reinterpret_cast<TGetAppliedFn>( getApplied )( pRIM, pTexture9 );
+        layers = reinterpret_cast<TGetAppliedFn>( getApplied )( pRIM, pD3DData );
     }
     __except ( EXCEPTION_EXECUTE_HANDLER )
     {
+        if ( m_pImpl != nullptr )
+            m_pImpl->ReportReplayIssue( ReplayIssueAppliedShaderLookup,
+                                        "the applied shader lookup faulted, so the mesh is drawn without the bridge" );
         layers = nullptr;
     }
-    ReleaseCom( pTexture9 );
 
     if ( layers == nullptr )
         return nullptr;

@@ -29,9 +29,11 @@
 
 #include "MtaShaderBridgeTranslateUtil.h"
 
-constexpr uintptr_t kRwOffClientEntity = 0x44;
-constexpr uintptr_t kRwOffModelId      = 0x48;
-constexpr uintptr_t kRwOffTypeMask     = 0x4C;
+// CRenderWareSA (game_sa.dll 1.7): m_pRenderingClientEntity, m_usRenderingEntityModelId, m_iRenderingEntityType - the
+// fields SetRenderingClientEntity writes.
+constexpr uintptr_t kRwOffClientEntity = 0xC8;
+constexpr uintptr_t kRwOffModelId      = 0xCC;
+constexpr uintptr_t kRwOffTypeMask     = 0xD0;
 
 // d3dx9effect.h isnt included; restate the 2 save-state flags. Capture passes only the shader-state flag.
 constexpr DWORD kMtaD3DXFXDoNotSaveState = 0x1u;
@@ -52,8 +54,8 @@ constexpr uintptr_t kEffectWrapOffEffect    = 0x40;
 const GUID kMtaBridgeTexTokenGuid = { 0x6f43c219, 0x8b14, 0x4d3a, { 0x91, 0x5c, 0x3b, 0x7e, 0xa2, 0x04, 0x5d, 0x81 } };
 
 // CRenderItemManager / CRenderWareSA vtable slots verified from headers and core/game_sa binaries.
-constexpr size_t kRimSlotGetAppliedShader = 16;
-constexpr size_t kRwSlotSetClientEntity   = 31;
+constexpr size_t kRimSlotGetAppliedShader        = 16;
+constexpr size_t kRwSlotSetRenderingClientEntity = 31;
 
 // ID3DXEffect COM vtable slots from DirectX SDK (June 2010) d3dx9effect.h.
 constexpr size_t kEffectSlotBeginPass = 64;
